@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Interactive Photo Tree</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #050505; font-family: "serif"; }
+        #ui-overlay { position: absolute; top: 15%; width: 100%; text-align: center; color: white; z-index: 10; pointer-events: none; }
+        #video-preview { position: absolute; bottom: 15px; left: 15px; width: 120px; height: 90px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.3); transform: scaleX(-1); }
+    </style>
+</head>
+<body>
+    <div id="ui-overlay">
+        <h1 style="font-size: 3.5em; letter-spacing: 10px; margin:0;">楠楠</h1>
+        <p style="opacity:0.8; letter-spacing: 2px;">挥挥手，靠近看我们的星光 ✨</p>
+    </div>
+    <video id="webcam" style="display:none;" autoplay playsinline></video>
+    <canvas id="video-preview"></canvas>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+    <script>
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        camera.position.set(0, 5, 25);
+        let targetZ = 25, targetRotY = 0;
+
+        // 这里使用了随机网图，保证你现在就能看到方块上有画面
+        const loader = new THREE.TextureLoader();
+        const textures = [1,2,3,4,5].map(i => loader.load(`https://picsum.photos/400/400?random=${i}`));
+
+        const treeGroup = new THREE.Group();
+        const items = [];
+        for (let i = 0; i < 200; i++) {
+            const t = i / 200;
+            const angle = 28 * t * Math.PI;
+            const radius = 8 * (1 - t);
+            const mesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(0.9, 0.9),
+                new THREE.MeshBasicMaterial({ map: textures[i % textures.length], side: THREE.DoubleSide })
+            );
+            mesh.position.set(Math.cos(angle)*radius, t*16 - 5, Math.sin(angle)*radius);
+            treeGroup.add(mesh);
+            items.push(mesh);
+        }
+        scene.add(treeGroup);
+
+        // 手势追踪
+        const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+        hands.setOptions({ maxNumHands: 1, minDetectionConfidence: 0.7 });
+        hands.onResults((results) => {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const lm = results.multiHandLandmarks[0];
+                targetRotY = (lm[9].x - 0.5) * 5;
+                const d = Math.hypot(lm[0].x-lm[12].x, lm[0].y-lm[12].y);
+                targetZ = 35 - (d * 75);
+                if(targetZ < 6) targetZ = 6;
+            }
+        });
+
+        const cam = new Camera(document.getElementById('webcam'), {
+            onFrame: async () => { await hands.send({image: document.getElementById('webcam')}); },
+            width: 480, height: 360
+        });
+        cam.start();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            treeGroup.rotation.y += (targetRotY - treeGroup.rotation.y) * 0.05 + 0.005;
+            camera.position.z += (targetZ - camera.position.z) * 0.1;
+            
+            // 距离感应：当相机足够近，照片自动转向镜头
+            if(camera.position.z < 18) {
+                items.forEach(p => p.lookAt(camera.position));
+            } else {
+                items.forEach(p => p.rotation.y += 0.01);
+            }
+            renderer.render(scene, camera);
+        }
+        animate();
+    </script>
+</body>
+</html>
